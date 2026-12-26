@@ -39,22 +39,26 @@ AI Comic Drama Production Assistant Skill
 
 - 12 个环节都有明确交付物，做到哪一步一目了然
 - 讲解片的参数来自一次完整实战，改过语速、音乐和页间停顿，直接照抄
-- 用到的工具全是现成开源方案，脚本可直接运行
+- 复用现成工具；配音通过 edge-tts 访问在线语音服务，画面与混音在本机处理
 - 关键决定留给你确认，AI 不会自己悄悄往下跑
 
 ## 怎么安装
 
-先装好 Git，然后打开终端，复制下面这一整段运行。把 `你的用户名` 换成你自己 GitHub 的名字。
+先装好 Git，然后打开终端，复制下面这一整段运行。把 `你的用户名` 换成仓库所有者的 GitHub 名字。仓库内的技能位于 `ai-comic-production/` 子目录。
 
 ```bash
-git clone https://github.com/你的用户名/ai-comic-production.git ~/.workbuddy/skills/ai-comic-production
+git clone https://github.com/你的用户名/ai-comic-production.git
+mkdir -p ~/.workbuddy/skills
+cp -R ai-comic-production/ai-comic-production ~/.workbuddy/skills/ai-comic-production
 ```
 
-如果要用讲解片里的配音和画面脚本，再装一次依赖：
+如果要用讲解片里的配音和画面脚本，请安装依赖，并准备支持中文的字体。配音需要联网访问语音服务。
 
 ```bash
 python3 -m pip install edge-tts numpy Pillow imageio-ffmpeg
 ```
+
+运行前可用环境变量 `COMIC_OUTPUT_DIR`、`COMIC_FFMPEG`、`COMIC_FONT` 分别指定输出目录、ffmpeg 可执行文件和中文字体路径。默认使用系统临时目录下的 `v2`、imageio-ffmpeg 提供的 ffmpeg，以及自动检测的字体。
 
 ## 怎么用
 
@@ -72,7 +76,18 @@ AI 会自动读取这个技能，按流程往下带。
 | `SKILL.md`           | 技能主文件，12 个环节和讲解片参数都在里面 |
 | `scripts/生成旁白与音乐.py` | 生成配音和背景音乐              |
 | `scripts/生成画面与合成.py` | 画画面并合成最终视频             |
+| `scripts/render_config.py` | 两个脚本共享的路径配置 |
 | `references/实战记录.md` | 讲解片实战过程与两轮返工记录         |
+
+## 离线检查
+
+在仓库根目录运行以下命令，可检查场景配置和路径覆盖逻辑。安装讲解片依赖后，还会执行本地静音音轨、画面与编码测试；缺少依赖或中文字体时，相关测试会跳过。
+
+```bash
+python3 -m unittest discover -s ai-comic-production/tests -v
+```
+
+实际出片还需安装上述依赖、准备中文字体并连接在线配音服务。重复出片会覆盖输出目录中的同名文件，建议为不同项目设置独立的 `COMIC_OUTPUT_DIR`。
 
 ## 版本
 

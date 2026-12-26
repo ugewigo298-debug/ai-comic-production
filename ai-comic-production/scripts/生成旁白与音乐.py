@@ -4,8 +4,9 @@ import asyncio, json, os, subprocess, re
 import numpy as np
 import edge_tts
 
-OUT = "/tmp/v2"
-FF = "/Users/wangyebin/.workbuddy/binaries/python/versions/3.13.12/lib/python3.13/site-packages/imageio_ffmpeg/binaries/ffmpeg-macos-aarch64-v9.0"
+from render_config import OUT, ffmpeg_path
+
+FF = ffmpeg_path()
 SR = 44100
 VOICE = "zh-CN-YunjianNeural"   # 浑厚带激情的男声，适合有起伏的解说
 
@@ -129,6 +130,8 @@ STAGE_OF = [1,1,1,1,1,2,2,2,3,3,3,4]
 def wav_len(path):
     r = subprocess.run([FF, "-i", path], capture_output=True, text=True)
     m = re.search(r"Duration: (\d+):(\d+):(\d+\.\d+)", r.stderr)
+    if not m:
+        raise ValueError(f"无法读取音频时长：{path}；{r.stderr[-500:]}")
     h, mi, s = m.groups()
     return int(h)*3600 + int(mi)*60 + float(s)
 
@@ -140,16 +143,18 @@ async def gen_voices():
         rate, pitch = PACE[sc["id"]]
         c = edge_tts.Communicate(sc["narration"], VOICE, rate=rate, pitch=pitch)
         await c.save(mp3)
-        subprocess.run([FF,"-y","-i",mp3,"-ar",str(SR),"-ac","1",wav],
-                       check=True, capture_output=True)
+        result = subprocess.run([FF,"-y","-i",mp3,"-ar",str(SR),"-ac","1",wav],
+                                capture_output=True, text=True)
+        if result.returncode:
+            raise RuntimeError(f"旁白转换失败（场景 {sc['id']}）：{result.stderr[-1000:]}")
         sc["voice_len"] = wav_len(wav)
         print(f"  旁白 {i} {sc['id']:10s} {sc['voice_len']:.2f} 秒", flush=True)
 
 
 def load_wav(path):
     import wave
-    w = wave.open(path, "rb")
-    d = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float64)
+    with wave.open(path, "rb") as w:
+        d = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float64)
     return d
 
 
@@ -205,6 +210,7 @@ def make_music(dur):
 
 
 def main():
+    os.makedirs(OUT, exist_ok=True)
     print("生成旁白中...", flush=True)
     asyncio.run(gen_voices())
 
@@ -241,7 +247,8 @@ def main():
 
     tl = {"fps": 24, "total": total, "sr": SR, "steps": STEPS,
           "stage_of": STAGE_OF, "scenes": SCENES}
-    json.dump(tl, open(f"{OUT}/timeline.json","w"), ensure_ascii=False, indent=1)
+    with open(f"{OUT}/timeline.json", "w", encoding="utf-8") as timeline:
+        json.dump(tl, timeline, ensure_ascii=False, indent=1)
     print("时间轴与音轨已生成", flush=True)
 
 if __name__ == "__main__":

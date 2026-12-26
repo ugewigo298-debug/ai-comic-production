@@ -3,9 +3,10 @@
 import json, math, subprocess
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
-OUT = "/tmp/v2"
-FF = "/Users/wangyebin/.workbuddy/binaries/python/versions/3.13.12/lib/python3.13/site-packages/imageio_ffmpeg/binaries/ffmpeg-macos-aarch64-v9.0"
-FONT = "/System/Library/Fonts/STHeiti Medium.ttc"
+from render_config import OUT, ffmpeg_path, font_path
+
+FF = ffmpeg_path()
+FONT = font_path()
 W, H = 1280, 720
 
 BG      = (12, 17, 25)
@@ -18,7 +19,8 @@ CARD_LN = (34, 48, 66)
 TEAL    = (79, 179, 168)
 DIM     = (46, 60, 78)
 
-tl = json.load(open(f"{OUT}/timeline.json", encoding="utf-8"))
+with open(f"{OUT}/timeline.json", encoding="utf-8") as timeline:
+    tl = json.load(timeline)
 FPS = tl["fps"]; TOTAL = tl["total"]; STEPS = tl["steps"]; STAGE_OF = tl["stage_of"]
 SCENES = tl["scenes"]
 
@@ -223,36 +225,48 @@ def scene_at(t):
 
 
 def main():
+    from pathlib import Path
+    output = str(Path(OUT) / "AI漫剧生产全流程介绍-第二版.mp4")
     n = int(TOTAL*FPS)
-    cmd = [FF, "-y",
+    cmd = [FF, "-y", "-loglevel", "error", "-nostats",
            "-f","rawvideo","-pix_fmt","rgb24","-s",f"{W}x{H}","-r",str(FPS),"-i","-",
            "-i",f"{OUT}/final_audio.wav",
            "-c:v","libx264","-preset","medium","-crf","19","-pix_fmt","yuv420p",
            "-c:a","aac","-b:a","160k","-shortest",
-           "-movflags","+faststart", "/tmp/v2/AI漫剧生产全流程介绍-第二版.mp4"]
-    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.PIPE)
+           "-movflags","+faststart", output]
+    import os
+    import tempfile
+
     black = Image.new("RGB",(W,H),(0,0,0))
-    for fi in range(n):
-        t = fi/FPS
-        sc, local = scene_at(t)
-        # 场景级淡入淡出
-        a = min(1.0, local/0.45, (sc["dur"]-local)/0.5, 1.0)
-        frame = draw_scene(sc, local)
-        if a < 1.0:
-            frame = Image.blend(black, frame, max(0.0,a))
-        p.stdin.write(frame.tobytes())
-        if fi % 480 == 0:
-            print(f"  渲染 {fi}/{n} 帧  {t:.0f}秒  {sc['id']}", flush=True)
-    p.stdin.close()
-    err = p.stderr.read().decode("utf-8","ignore")
-    rc = p.wait()
+    # 将 ffmpeg 日志写入临时文件，避免管道写满时阻塞渲染。
+    with tempfile.TemporaryFile() as log:
+        with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                              stderr=log) as p:
+            try:
+                for fi in range(n):
+                    t = fi/FPS
+                    sc, local = scene_at(t)
+                    a = min(1.0, local/0.45, (sc["dur"]-local)/0.5, 1.0)
+                    frame = draw_scene(sc, local)
+                    if a < 1.0:
+                        frame = Image.blend(black, frame, max(0.0,a))
+                    p.stdin.write(frame.tobytes())
+                    if fi % 480 == 0:
+                        print(f"  渲染 {fi}/{n} 帧  {t:.0f}秒  {sc['id']}", flush=True)
+                p.stdin.close()
+            except BrokenPipeError:
+                try:
+                    p.stdin.close()
+                except BrokenPipeError:
+                    pass
+            rc = p.wait()
+        log.seek(0)
+        err = log.read().decode("utf-8","ignore")
     print("ffmpeg 返回", rc)
     if rc != 0:
-        print(err[-2000:])
-    else:
-        import os
-        print("成片大小", os.path.getsize("/tmp/v2/AI漫剧生产全流程介绍-第二版.mp4"), "字节")
+        raise RuntimeError(f"ffmpeg 合成失败：{err[-2000:]}")
+    print("成片大小", os.path.getsize(output), "字节")
+
 
 if __name__ == "__main__":
     main()
